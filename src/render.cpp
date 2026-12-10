@@ -977,9 +977,15 @@ bool wf::render_pass_t::submit()
     {
         // No pass currently running.
         needs_restart = false;
+#if WF_HAS_VULKANFX
+        active_command_buffer = nullptr;
+#endif
         return true;
     }
 
+#if WF_HAS_VULKANFX
+    active_command_buffer = nullptr;
+#endif
     bool status = wlr_render_pass_submit(_pass);
     this->_pass = NULL;
     return status;
