@@ -199,6 +199,12 @@ void wf::plugin_manager_t::reload_dynamic_plugins()
     {
         if (plugin_name.size())
         {
+            if (plugin_name == "pixdecor" && !wf::get_core().is_gles2())
+            {
+                LOGW("Plugin 'pixdecor' requires GLES2 renderer; falling back to 'decoration'");
+                plugin_name = "decoration";
+            }
+
             auto plugin_path = wf::get_plugin_path_for_name(plugin_paths, plugin_name);
             if (plugin_path)
             {
