@@ -21,7 +21,9 @@
 #include "wayfire/scene-render.hpp"
 #include "wayfire/scene.hpp"
 #include "wayfire/signal-provider.hpp"
+#include <algorithm>
 #include <list>
+#include <vector>
 
 using blur_algorithm_provider =
     std::function<nonstd::observer_ptr<wf_blur_base>()>;
@@ -46,10 +48,23 @@ namespace scene
 class blur_node_t : public transformer_base_node_t
 {
   public:
+    static std::vector<blur_node_t*>& active_nodes()
+    {
+        static std::vector<blur_node_t*> nodes;
+        return nodes;
+    }
+
     blur_algorithm_provider provider;
     blur_node_t(blur_algorithm_provider provider) : transformer_base_node_t(false)
     {
         this->provider = provider;
+        active_nodes().push_back(this);
+    }
+
+    ~blur_node_t() override
+    {
+        auto& nodes = active_nodes();
+        nodes.erase(std::remove(nodes.begin(), nodes.end(), this), nodes.end());
     }
 
     std::string stringify() const override
@@ -178,6 +193,50 @@ class blur_render_instance_t : public transformer_render_instance_t<blur_node_t>
         // Nodes below should re-render the padded areas so that we can sample from them
         damage |= padded_region;
 
+#if WF_HAS_VULKANFX
+        if (wf::get_core().is_vulkan())
+        {
+            saved_pixels->pixels.allocate(target.get_size(), 1.0,
+                wf::buffer_allocation_hints_t{.needs_alpha = true, .hdr_linear = true});
+            if (!saved_pixels->region.empty())
+            {
+                if (wlr_texture *raw_tex = wlr_texture_from_buffer(wf::get_core().renderer, target.get_buffer()))
+                {
+                    auto src_tex = wf::texture_t::from_texture(raw_tex);
+                    src_tex->set_filter_mode(WLR_SCALE_FILTER_NEAREST);
+                    src_tex->set_transform(WL_OUTPUT_TRANSFORM_NORMAL);
+                    src_tex->set_color_transform(wf::color_transform_t{
+                        .transfer_function = target.get_output_transfer_function(),
+                    });
+
+                    wf::render_target_t dst_target{saved_pixels->pixels};
+                    dst_target.geometry = {
+                        0, 0,
+                        static_cast<double>(target.get_size().width),
+                        static_cast<double>(target.get_size().height),
+                    };
+                    dst_target.scale = 1.0;
+
+                    wf::render_pass_params_t copy_params{};
+                    copy_params.target = dst_target;
+                    copy_params.damage = wf::regionf_t{saved_pixels->region};
+                    copy_params.flags = 0;
+                    wf::render_pass_t copy_pass{copy_params};
+                    copy_pass.run_partial();
+                    copy_pass.add_texture(src_tex, dst_target, dst_target.geometry, copy_params.damage, 1.0f);
+                    copy_pass.submit();
+                }
+            }
+
+            instructions.push_back(render_instruction_t{
+                        .instance = this,
+                        .target   = target,
+                        .damage   = we_repaint,
+                    });
+            return;
+        }
+#endif
+
         saved_pixels->pixels.allocate(target.get_size());
 
         wf::gles::run_in_context_if_gles([&]
@@ -209,6 +268,46 @@ class blur_render_instance_t : public transformer_render_instance_t<blur_node_t>
     void render(const wf::scene::render_instruction_t& data) override
     {
         auto bounding_box = self->get_bounding_box();
+#if WF_HAS_VULKANFX
+        if (wf::get_core().is_vulkan())
+        {
+            wf::dimensionsf_t render_size;
+            auto contents = get_texture(data.target.scale, &render_size);
+            if (!data.damage.empty() && contents)
+            {
+                data.pass->submit();
+                auto translucent_damage = calculate_translucent_damage(data.target, data.damage);
+                self->provider()->prepare_blur(data.target, translucent_damage);
+
+                wf::geometry_t render_geometry = wf::construct_box(wf::origin(bounding_box), render_size);
+                render_geometry = data.target.aligned_geometry_from_geometry_box(render_geometry);
+                self->provider()->render_vulkan(*data.pass, contents, render_geometry,
+                    data.damage, data.target, data.target);
+            }
+
+            if (!saved_pixels->region.empty() && saved_pixels->pixels.get_buffer())
+            {
+                auto saved_tex = wf::texture_t::from_aux(saved_pixels->pixels);
+                saved_tex->set_filter_mode(WLR_SCALE_FILTER_NEAREST);
+                saved_tex->set_transform(data.target.wl_transform);
+                if (data.target.subbuffer)
+                {
+                    auto sb = *data.target.subbuffer;
+                    saved_tex->set_source_box(wlr_fbox{
+                        static_cast<double>(sb.x), static_cast<double>(sb.y),
+                        static_cast<double>(sb.width), static_cast<double>(sb.height),
+                    });
+                }
+                auto geom_reg = data.target.geometry_region_from_framebuffer_region(saved_pixels->region);
+                data.pass->add_texture(saved_tex, data.target, data.target.geometry, geom_reg, 1.0f);
+            }
+
+            saved_pixels->region.clear();
+            self->release_saved_pixel_buffer(saved_pixels);
+            saved_pixels = NULL;
+            return;
+        }
+#endif
         data.pass->custom_gles_subpass([&]
         {
             wf::dimensionsf_t render_size;
@@ -289,8 +388,32 @@ class wayfire_blur : public wf::plugin_interface_t
 
         const int padding =
             calculate_damage_padding(ev->pass.get_target(), provider()->calculate_blur_radius());
-        ev->damage.expand_edges(padding);
-        ev->damage &= ev->pass.get_target().geometry;
+        const auto target_geom = ev->pass.get_target().geometry;
+        wf::regionf_t extra_damage;
+        for (auto *node : wf::scene::blur_node_t::active_nodes())
+        {
+            if (!node->is_enabled())
+            {
+                continue;
+            }
+            auto bbox = node->get_bounding_box();
+            if (bbox.width <= 0 || bbox.height <= 0 || !(bbox & target_geom))
+            {
+                continue;
+            }
+            auto padded_bbox = bbox;
+            padded_bbox.x -= padding;
+            padded_bbox.y -= padding;
+            padded_bbox.width += padding * 2;
+            padded_bbox.height += padding * 2;
+            auto hit = ev->damage & padded_bbox;
+            if (!hit.empty())
+            {
+                hit.expand_edges(padding);
+                extra_damage |= (hit & bbox);
+            }
+        }
+        ev->damage |= (extra_damage & target_geom);
     };
 
   public:
@@ -344,11 +467,17 @@ class wayfire_blur : public wf::plugin_interface_t
   public:
     void init() override
     {
-        if (!wf::get_core().is_gles2())
+        const bool vulkan_ok =
+#if WF_HAS_VULKANFX
+            wf::get_core().is_vulkan();
+#else
+            false;
+#endif
+        if (!wf::get_core().is_gles2() && !vulkan_ok)
         {
             const char *render_type =
                 wf::get_core().is_vulkan() ? "vulkan" : (wf::get_core().is_pixman() ? "pixman" : "unknown");
-            LOGE("blur: requires GLES2 support, but current renderer is ", render_type);
+            LOGE("blur: requires GLES2 or VulkanFX support, but current renderer is ", render_type);
             return;
         }
 

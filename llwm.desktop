@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=llwm
+Comment=Laghert Labs Window Manager
+Exec=llwm
+Type=Application
+DesktopNames=llwm;wayfire

@@ -9,6 +9,14 @@
 #include <wayfire/workspace-set.hpp>
 #include <wayfire/util/log.hpp>
 
+#if WF_HAS_VULKANFX
+    #include "shaders/blur-pass.vert.h"
+    #include "shaders/blur-kawase-down.frag.h"
+    #include "shaders/blur-kawase-up.frag.h"
+    #include "shaders/blur-blend.vert.h"
+    #include "shaders/blur-blend.frag.h"
+#endif
+
 static const char *blur_blend_vertex_shader =
     R"(
 #version 100
@@ -194,6 +202,69 @@ void wf_blur_base::prepare_blur(const wf::render_target_t& target_fb, const wf::
         return;
     }
 
+#if WF_HAS_VULKANFX
+    if (wf::get_core().is_vulkan())
+    {
+        auto subbox = target_fb.framebuffer_box_from_geometry_box(
+            geometry_from_pixman_box(damage.get_extents()));
+        auto source_box = target_fb.framebuffer_box_from_geometry_box(target_fb.geometry);
+        int degrade = std::max(1, (int)degrade_opt);
+        subbox = sanitize(subbox, degrade, source_box);
+        if (subbox.width < 1 || subbox.height < 1)
+        {
+            return;
+        }
+
+        int degraded_w = std::max(1, subbox.width / degrade);
+        int degraded_h = std::max(1, subbox.height / degrade);
+        int iterations = std::clamp((int)iterations_opt, 1, 8);
+        if ((int)vk_mip_fbs.size() < iterations + 1)
+        {
+            vk_mip_fbs.resize(iterations + 1);
+        }
+
+        const wf::buffer_allocation_hints_t hdr_hints{.needs_alpha = true, .hdr_linear = true};
+        vk_mip_fbs[0].allocate({degraded_w, degraded_h}, 1.0, hdr_hints);
+
+        wlr_texture *raw_tex = wlr_texture_from_buffer(wf::get_core().renderer, target_fb.get_buffer());
+        if (!raw_tex)
+        {
+            return;
+        }
+        auto src_tex = wf::texture_t::from_texture(raw_tex);
+        src_tex->set_source_box(wlr_fbox{
+            static_cast<double>(subbox.x),
+            static_cast<double>(subbox.y),
+            static_cast<double>(subbox.width),
+            static_cast<double>(subbox.height),
+        });
+        src_tex->set_filter_mode(WLR_SCALE_FILTER_BILINEAR);
+        src_tex->set_transform(WL_OUTPUT_TRANSFORM_NORMAL);
+        src_tex->set_color_transform(wf::color_transform_t{
+            .transfer_function = target_fb.get_output_transfer_function(),
+        });
+
+        wf::render_target_t dst_target{vk_mip_fbs[0]};
+        dst_target.geometry = {0, 0, static_cast<double>(degraded_w), static_cast<double>(degraded_h)};
+        dst_target.scale = 1.0;
+
+        wf::render_pass_params_t copy_params{};
+        copy_params.target = dst_target;
+        copy_params.damage = wf::regionf_t{dst_target.geometry};
+        copy_params.flags = 0;
+        {
+            wf::render_pass_t copy_pass{copy_params};
+            copy_pass.run_partial();
+            copy_pass.add_texture(src_tex, dst_target, dst_target.geometry, copy_params.damage, 1.0f);
+            copy_pass.submit();
+        }
+
+        blur_vk_mips(degraded_w, degraded_h, iterations);
+        prepared_geometry = wf::from_integer_box(subbox);
+        return;
+    }
+#endif
+
     int degrade     = degrade_opt;
     auto damage_box = copy_region(fb[0], target_fb, damage);
 
@@ -304,6 +375,235 @@ void wf_blur_base::render(wf::gles_texture_t src_tex, wf::geometry_t src_box, co
     GL_CALL(glBindTexture(GL_TEXTURE_2D, 0));
     blend_program.deactivate();
 }
+
+#if WF_HAS_VULKANFX
+namespace
+{
+class blur_vk_state_t : public wf::custom_data_t
+{
+  public:
+    std::shared_ptr<wf::vk::graphics_pipeline_t> down_pipeline;
+    std::shared_ptr<wf::vk::graphics_pipeline_t> up_pipeline;
+    std::shared_ptr<wf::vk::graphics_pipeline_t> blend_pipeline;
+};
+
+struct blur_pass_push_t
+{
+    glm::vec2 halfpixel;
+    float offset;
+};
+
+struct blur_blend_push_t
+{
+    glm::mat4 mvp;
+    glm::vec4 bg_box;
+    glm::vec2 uv_scale;
+    glm::vec2 uv_offset;
+    glm::vec2 target_size;
+    float sat;
+    float alpha_threshold;
+    float alpha_exponent;
+    float luminance_multiplier;
+};
+
+blur_vk_state_t& ensure_blur_vk(wf::vulkan_render_state_t& state)
+{
+    if (auto data = state.get_data<blur_vk_state_t>())
+    {
+        return *data;
+    }
+
+    auto ctx = state.get_context();
+    auto make_pass_pipe = [&](const uint32_t *frag_data, size_t frag_size)
+    {
+        auto vs = ctx->load_shader_module(blur_pass_vert_data, sizeof(blur_pass_vert_data));
+        auto fs = ctx->load_shader_module(frag_data, frag_size);
+        wf::vk::pipeline_params_t params{};
+        params.shaders = {
+            {.stage = VK_SHADER_STAGE_VERTEX_BIT, .shader = vs},
+            {.stage = VK_SHADER_STAGE_FRAGMENT_BIT, .shader = fs},
+        };
+        params.descriptor_set_layouts = {wf::vk::pipeline_params_t::texture_descriptor_set_t{}};
+        params.push_constants = {
+            VkPushConstantRange{
+                .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                .offset = 0,
+                .size = sizeof(blur_pass_push_t),
+            },
+        };
+        params.blending.blend_op = std::nullopt;
+        return std::make_shared<wf::vk::graphics_pipeline_t>(ctx, params);
+    };
+
+    auto vs_blend = ctx->load_shader_module(blur_blend_vert_data, sizeof(blur_blend_vert_data));
+    auto fs_blend = ctx->load_shader_module(blur_blend_frag_data, sizeof(blur_blend_frag_data));
+    wf::vk::pipeline_params_t blend_params{};
+    blend_params.shaders = {
+        {.stage = VK_SHADER_STAGE_VERTEX_BIT, .shader = vs_blend},
+        {.stage = VK_SHADER_STAGE_FRAGMENT_BIT, .shader = fs_blend},
+    };
+    blend_params.descriptor_set_layouts = {
+        wf::vk::pipeline_params_t::texture_descriptor_set_t{},
+        wf::vk::pipeline_params_t::texture_descriptor_set_t{},
+    };
+    blend_params.push_constants = {
+        VkPushConstantRange{
+            .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            .offset = 0,
+            .size = sizeof(blur_blend_push_t),
+        },
+    };
+
+    auto data = std::make_unique<blur_vk_state_t>();
+    data->down_pipeline = make_pass_pipe(blur_kawase_down_frag_data, sizeof(blur_kawase_down_frag_data));
+    data->up_pipeline = make_pass_pipe(blur_kawase_up_frag_data, sizeof(blur_kawase_up_frag_data));
+    data->blend_pipeline = std::make_shared<wf::vk::graphics_pipeline_t>(ctx, blend_params);
+    auto ptr = data.get();
+    state.store_data<blur_vk_state_t>(std::move(data));
+    return *ptr;
+}
+}
+
+int wf_blur_base::blur_vk_mips(int width, int height, int iterations)
+{
+    const float offset = static_cast<float>(offset_opt);
+    const wf::buffer_allocation_hints_t hdr_hints{.needs_alpha = true, .hdr_linear = true};
+
+    auto run_step = [&](wf::auxilliary_buffer_t& src, wf::auxilliary_buffer_t& dst,
+                        int dst_w, int dst_h, bool is_down)
+    {
+        dst_w = std::max(1, dst_w);
+        dst_h = std::max(1, dst_h);
+        dst.allocate({dst_w, dst_h}, 1.0, hdr_hints);
+
+        wf::render_target_t dst_target{dst};
+        dst_target.geometry = {0, 0, static_cast<double>(dst_w), static_cast<double>(dst_h)};
+        dst_target.scale = 1.0;
+
+        wf::render_pass_params_t params{};
+        params.target = dst_target;
+        params.damage = wf::regionf_t{dst_target.geometry};
+        params.flags = 0;
+
+        wf::render_pass_t pass{params};
+        pass.run_partial();
+        pass.custom_vulkan_subpass([&](wf::vulkan_render_state_t& state, wf::vk::command_buffer_t& cmd_buf)
+        {
+            auto& vk_state = ensure_blur_vk(state);
+            auto in_tex = wf::texture_t::from_aux(src);
+            in_tex->set_filter_mode(WLR_SCALE_FILTER_BILINEAR);
+
+            auto tex_dset = state.get_descriptor_pool()->get_descriptor_set(cmd_buf, in_tex);
+            wf::vk::pipeline_specialization_t spec{};
+            spec.add_specialization_for_texture(in_tex);
+
+            auto& pipe = is_down ? vk_state.down_pipeline : vk_state.up_pipeline;
+            auto [layout, _] = cmd_buf.bind_pipeline(pipe, dst_target, spec);
+            cmd_buf.set_full_viewport(dst_target);
+            cmd_buf.bind_texture(in_tex);
+
+            vkCmdBindDescriptorSets(cmd_buf, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
+                0, 1, &tex_dset, 0, nullptr);
+
+            const auto src_sz = src.get_size();
+            blur_pass_push_t push{
+                .halfpixel = glm::vec2{
+                    0.5f / static_cast<float>(std::max(1, src_sz.width)),
+                    0.5f / static_cast<float>(std::max(1, src_sz.height)),
+                },
+                .offset = offset,
+            };
+            vkCmdPushConstants(cmd_buf, layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                0, sizeof(blur_pass_push_t), &push);
+
+            cmd_buf.for_each_scissor_rect(dst_target, params.damage, [&]
+            {
+                vkCmdDraw(cmd_buf, 4, 1, 0, 0);
+            });
+        });
+        pass.submit();
+    };
+
+    for (int i = 0; i < iterations; ++i)
+    {
+        run_step(vk_mip_fbs[i], vk_mip_fbs[i + 1], width >> (i + 1), height >> (i + 1), true);
+    }
+    for (int i = iterations - 1; i >= 0; --i)
+    {
+        run_step(vk_mip_fbs[i + 1], vk_mip_fbs[i], width >> i, height >> i, false);
+    }
+    return 0;
+}
+
+void wf_blur_base::render_vulkan(wf::render_pass_t& pass, std::shared_ptr<wf::texture_t> src_tex,
+    wf::geometry_t src_box, const wf::regionf_t& damage,
+    const wf::render_target_t& background_source_fb, const wf::render_target_t& target_fb)
+{
+    if (vk_mip_fbs.empty() || !vk_mip_fbs[0].get_buffer() || !src_tex)
+    {
+        return;
+    }
+
+    pass.custom_vulkan_subpass([&](wf::vulkan_render_state_t& state, wf::vk::command_buffer_t& cmd_buf)
+    {
+        auto& vk_state = ensure_blur_vk(state);
+        auto bg_tex = wf::texture_t::from_aux(vk_mip_fbs[0]);
+        bg_tex->set_filter_mode(WLR_SCALE_FILTER_BILINEAR);
+
+        auto src_dset = state.get_descriptor_pool()->get_descriptor_set(cmd_buf, src_tex);
+        auto bg_dset = state.get_descriptor_pool()->get_descriptor_set(cmd_buf, bg_tex);
+        wf::vk::texture_sampling_params_t sampling{src_tex};
+
+        wf::vk::pipeline_specialization_t spec{};
+        spec.add_specialization_for_texture(src_tex, 0, 0);
+        spec.add_specialization_for_texture(bg_tex, 2, 2 * sizeof(uint32_t));
+
+        auto [layout, _] = cmd_buf.bind_pipeline(vk_state.blend_pipeline, target_fb, spec);
+        cmd_buf.set_full_viewport(target_fb);
+        cmd_buf.bind_texture(src_tex);
+        cmd_buf.bind_texture(bg_tex);
+
+        VkDescriptorSet sets[2] = {src_dset, bg_dset};
+        vkCmdBindDescriptorSets(cmd_buf, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
+            0, 2, sets, 0, nullptr);
+
+        glm::mat4 scale = glm::scale(glm::mat4(1.0f),
+            glm::vec3{static_cast<float>(src_box.width), -static_cast<float>(src_box.height), 1.0f});
+        glm::mat4 translate = glm::translate(glm::mat4(1.0f),
+            glm::vec3{static_cast<float>(src_box.x), static_cast<float>(src_box.y + src_box.height), 0.0f});
+
+        blur_blend_push_t push{};
+        push.mvp = wf::vk::render_target_transform(target_fb) * translate * scale;
+        push.bg_box = glm::vec4{
+            static_cast<float>(prepared_geometry.x),
+            static_cast<float>(prepared_geometry.y),
+            static_cast<float>(std::max(1.0, prepared_geometry.width)),
+            static_cast<float>(std::max(1.0, prepared_geometry.height)),
+        };
+        push.uv_scale = sampling.get_uv_scale();
+        push.uv_offset = sampling.get_uv_offset();
+        push.target_size = glm::vec2{
+            static_cast<float>(std::max(1, target_fb.get_size().width)),
+            static_cast<float>(std::max(1, target_fb.get_size().height)),
+        };
+        push.sat = static_cast<float>(saturation_opt);
+        push.alpha_threshold = static_cast<float>(alpha_threshold_opt);
+        push.alpha_exponent = static_cast<float>(alpha_exponent_opt);
+        push.luminance_multiplier = wf::compute_luminance_multiplier(
+            src_tex->get_color_transform().transfer_function,
+            target_fb.get_output_transfer_function());
+
+        vkCmdPushConstants(cmd_buf, layout,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            0, sizeof(blur_blend_push_t), &push);
+
+        cmd_buf.for_each_scissor_rect(target_fb, (damage & target_fb.geometry), [&]
+        {
+            vkCmdDraw(cmd_buf, 4, 1, 0, 0);
+        });
+    });
+}
+#endif
 
 std::unique_ptr<wf_blur_base> create_blur_from_name(std::string algorithm_name)
 {

@@ -397,7 +397,17 @@ struct view_parent_changed_signal
 };
 
 /**
- * on: view, output(view-)
+ * on: view, output(view-), core
+ * when: Just before a view's minimized state changes (while its scene node is still enabled).
+ */
+struct view_pre_minimize_signal
+{
+    wayfire_toplevel_view view;
+    bool state;
+};
+
+/**
+ * on: view, output(view-), core
  * when: After the view's minimized state changes.
  */
 struct view_minimized_signal

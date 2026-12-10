@@ -135,7 +135,7 @@ libwayfire = declare_dependency(link_whole: libwayfire_sta,
 tests_include_dirs = include_directories('.')
 
 # Generate main executable
-executable('wayfire', ['main.cpp', git_commit_info, git_branch_info],
+executable('llwm', ['main.cpp', git_commit_info, git_branch_info],
     dependencies: libwayfire,
     install: true,
     cpp_args: debug_arguments)

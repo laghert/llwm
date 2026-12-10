@@ -4,6 +4,11 @@ shaders = [
   'core-basic.frag',
   'wobbly.vert',
   'wobbly.frag',
+  'blur-pass.vert',
+  'blur-kawase-down.frag',
+  'blur-kawase-up.frag',
+  'blur-blend.vert',
+  'blur-blend.frag',
 ]
 
 vert_common = [ 'texture-transform.vert' ]

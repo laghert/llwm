@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <!-- WhiteSur-style soft ambient drop shadow -->
+    <filter id="squircle-shadow" x="-14%" y="-12%" width="128%" height="132%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="pane-shadow" x="-18%" y="-18%" width="136%" height="136%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#030712" flood-opacity="0.42"/>
+    </filter>
+
+    <!-- WhiteSur dark obsidian squircle base -->
+    <linearGradient id="base-grad" x1="128" y1="16" x2="128" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3b4252"/>
+      <stop offset="0.55" stop-color="#1e222b"/>
+      <stop offset="1" stop-color="#101217"/>
+    </linearGradient>
+
+    <!-- Subtle top specular rim -->
+    <linearGradient id="rim-grad" x1="128" y1="16" x2="128" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="0.35" stop-color="#ffffff" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/>
+    </linearGradient>
+
+    <!-- Back glass pane (teal-indigo prism) -->
+    <linearGradient id="pane-back" x1="68" y1="74" x2="196" y2="194" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38bdf8" stop-opacity="0.88"/>
+      <stop offset="0.5" stop-color="#6366f1" stop-opacity="0.82"/>
+      <stop offset="1" stop-color="#0ea5e9" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <!-- Front Liquid Glass pane -->
+    <linearGradient id="pane-front" x1="56" y1="54" x2="178" y2="172" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e0f2fe" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#7dd3fc" stop-opacity="0.78"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0.55"/>
+    </linearGradient>
+
+    <!-- Titlebar glass sheen -->
+    <linearGradient id="title-sheen" x1="56" y1="54" x2="56" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.52"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.12"/>
+    </linearGradient>
+  </defs>
+
+  <!-- WhiteSur 56/64 scaled squircle -->
+  <rect x="16" y="16" width="224" height="224" rx="52" ry="52"
+        fill="url(#base-grad)" filter="url(#squircle-shadow)"/>
+  <rect x="17" y="17" width="222" height="222" rx="51" ry="51"
+        fill="none" stroke="url(#rim-grad)" stroke-width="2"/>
+
+  <!-- Subtle radial aura inside squircle -->
+  <ellipse cx="146" cy="112" rx="84" ry="70" fill="#38bdf8" opacity="0.12"/>
+
+  <!-- Back Window / Workspace layer -->
+  <g filter="url(#pane-shadow)">
+    <rect x="74" y="80" width="124" height="114" rx="18" ry="18"
+          fill="url(#pane-back)" opacity="0.92"/>
+    <rect x="74.75" y="80.75" width="122.5" height="112.5" rx="17.25" ry="17.25"
+          fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.5"/>
+  </g>
+
+  <!-- Front Liquid Glass Window -->
+  <g filter="url(#pane-shadow)">
+    <rect x="54" y="56" width="128" height="118" rx="18" ry="18"
+          fill="url(#pane-front)"/>
+    <path d="M72 56h92c9.941 0 18 8.059 18 18v8H54v-8c0-9.941 8.059-18 18-18z"
+          fill="url(#title-sheen)"/>
+    <rect x="54.75" y="56.75" width="126.5" height="116.5" rx="17.25" ry="17.25"
+          fill="none" stroke="#ffffff" stroke-opacity="0.52" stroke-width="1.5"/>
+
+    <!-- macOS / WhiteSur traffic lights -->
+    <circle cx="71" cy="69" r="3.6" fill="#ff5f57"/>
+    <circle cx="82.5" cy="69" r="3.6" fill="#febc2e"/>
+    <circle cx="94" cy="69" r="3.6" fill="#28c840"/>
+
+    <!-- Minimal geometric LLWM prism/tiling mark inside front glass -->
+    <rect x="70" y="96" width="40" height="58" rx="8" ry="8"
+          fill="#0f172a" fill-opacity="0.34" stroke="#ffffff" stroke-opacity="0.36" stroke-width="1.5"/>
+    <rect x="118" y="96" width="48" height="26" rx="7" ry="7"
+          fill="#0f172a" fill-opacity="0.26" stroke="#ffffff" stroke-opacity="0.30" stroke-width="1.5"/>
+    <rect x="118" y="128" width="48" height="26" rx="7" ry="7"
+          fill="#0f172a" fill-opacity="0.26" stroke="#ffffff" stroke-opacity="0.30" stroke-width="1.5"/>
+  </g>
+</svg>

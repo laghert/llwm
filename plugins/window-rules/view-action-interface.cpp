@@ -63,6 +63,10 @@ bool view_action_interface_t::execute(const std::string & name,
         {
             _always_on_top();
             return false;
+        } else if (id == "vrr")
+        {
+            _set_vrr(true);
+            return false;
         }
 
         if ((args.size() < 2) || (wf::is_string(args.at(0)) == false))
@@ -101,6 +105,14 @@ bool view_action_interface_t::execute(const std::string & name,
         }
 
         return false;
+    } else if (name == "unset")
+    {
+        if (!args.empty() && wf::is_string(args.at(0)) && wf::get_string(args.at(0)) == "vrr")
+        {
+            _set_vrr(false);
+            return false;
+        }
+        return true;
     } else if (name == "maximize")
     {
         _maximize();
@@ -279,6 +291,23 @@ void view_action_interface_t::_always_on_top()
     data.view  = _view;
     data.above = true;
     output->emit(&data);
+}
+
+void view_action_interface_t::_set_vrr(bool enabled)
+{
+    auto output = _view ? _view->get_output() : nullptr;
+    if (!output)
+    {
+        return;
+    }
+
+    auto cfg = wf::get_core().output_layout->get_current_configuration();
+    auto it = cfg.find(output->handle);
+    if (it != cfg.end() && it->second.vrr != enabled)
+    {
+        it->second.vrr = enabled;
+        wf::get_core().output_layout->apply_configuration(cfg);
+    }
 }
 
 std::tuple<bool, float> view_action_interface_t::_expect_float(

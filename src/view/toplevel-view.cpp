@@ -236,6 +236,16 @@ void wf::toplevel_view_interface_t::set_minimized(bool minim)
         return;
     }
 
+    view_pre_minimize_signal pre_data;
+    pre_data.view  = {this};
+    pre_data.state = minim;
+    this->emit(&pre_data);
+    if (get_output())
+    {
+        get_output()->emit(&pre_data);
+    }
+    wf::get_core().emit(&pre_data);
+
     this->minimized = minim;
     wf::scene::set_node_enabled(get_root_node(), !minimized);
 
@@ -247,12 +257,13 @@ void wf::toplevel_view_interface_t::set_minimized(bool minim)
         get_output()->emit(&data);
         if (minim)
         {
-            view_disappeared_signal data;
-            data.view = self();
-            get_output()->emit(&data);
+            view_disappeared_signal disappeared;
+            disappeared.view = self();
+            get_output()->emit(&disappeared);
             wf::scene::update(get_root_node(), scene::update_flag::REFOCUS);
         }
     }
+    wf::get_core().emit(&data);
 }
 
 void wf::toplevel_view_interface_t::set_sticky(bool sticky)

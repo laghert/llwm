@@ -1,7 +1,7 @@
 plugins = [
-  'move', 'resize', 'command', 'autostart', 'vswipe', 'wrot', 'expo',
-  'switcher', 'fast-switcher', 'oswitch', 'place', 'invert',
-  'zoom', 'alpha', 'idle', 'extra-gestures', 'preserve-output',
+  'move', 'resize', 'command', 'autostart', 'expo',
+  'switcher', 'fast-switcher', 'oswitch', 'place',
+  'alpha', 'idle', 'preserve-output',
   'wsets', 'xkb-bindings',
 ]
 

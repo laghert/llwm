@@ -1,192 +1,65 @@
-# [Wayfire]
+<div align="center">
 
-[Wayfire]: https://wayfire.org
+<img src="assets/llwm-logo.svg" width="128" height="128" alt="llwm logo"/>
 
-![Version](https://img.shields.io/github/v/release/WayfireWM/wayfire)
-[![Matrix: #wayfire:matrix.org](https://img.shields.io/badge/matrix-%23wayfire%3Amatrix.org-blue)](https://matrix.to/#/#wayfire:matrix.org)
-[![IRC: #wayfire on Libera.chat](https://img.shields.io/badge/IRC-%23wayfire%20at%20libera.chat-green)](https://web.libera.chat/#wayfire)
-[![Discord](https://img.shields.io/discord/1144831589877043220?label=Discord)](https://discord.gg/5SWAxmBCUH)
-[![CI](https://github.com/WayfireWM/wayfire/workflows/CI/badge.svg)](https://github.com/WayfireWM/wayfire/actions)
-[![Packaging status](https://repology.org/badge/tiny-repos/wayfire.svg)](https://repology.org/project/wayfire/versions)
-[![License](https://img.shields.io/github/license/WayfireWM/wayfire)](LICENSE)
+# llwm — Laghert Labs Window Manager
 
-###### [Get started] | [Manual] | [Configuration]
+**A fast, slim, Vulkan-first Wayland compositor built for 250 Hz HDR + Liquid Glass desktops.**
 
-[Get started]: https://github.com/WayfireWM/wayfire/wiki/Tutorial
-[Manual]: https://github.com/WayfireWM/wayfire/wiki/General
-[Configuration]: https://github.com/WayfireWM/wayfire/wiki/Configuration
+</div>
 
-Wayfire is a 3D [Wayland] compositor, inspired by [Compiz] and based on [wlroots].
+---
 
-It aims to create a customizable, extendable and lightweight environment without sacrificing its appearance.
+## Overview
 
-[![Wayfire demos](https://img.youtube.com/vi_webp/2PtNzxDsxYM/maxresdefault.webp)](https://youtube.com/playlist?list=PLb7YRKEhWEBUIoT-a29UoJW9mhfzjpNle "YouTube – Wayfire demos")
-[![YouTube Play Button](https://www.iconfinder.com/icons/317714/download/png/16)](https://youtube.com/playlist?list=PLb7YRKEhWEBUIoT-a29UoJW9mhfzjpNle) · [Wayfire demos](https://youtube.com/playlist?list=PLb7YRKEhWEBUIoT-a29UoJW9mhfzjpNle)
+**llwm** (Laghert Labs Window Manager) is a focused, performance-tuned fork of [Wayfire 0.11](https://wayfire.org) (`wlroots-vkfx 0.20`) designed specifically as the compositor engine for **CrystalDE** and high-refresh-rate Wayland workstations.
 
-[Wayland]: https://wayland.freedesktop.org
-[wlroots]: https://github.com/swaywm/wlroots
-[Compiz]: https://launchpad.net/compiz
+### Why `llwm` instead of stock Wayfire?
 
-## Dependencies
+- **Vulkan Dual-Kawase FP16 Linear Blur (`plugins/blur`)**:
+  - Simultaneous **HDR (`ST2084_PQ`) + ICC color management + Liquid Glass alpha-weighted blur** in 16-bit floating-point linear space (`DRM_FORMAT_ABGR16161616F`) with zero banding and automatic SDR-over-HDR luminance scaling.
+  - Persistent per-mip `auxilliary_buffer_t` ping-pong chain (zero per-frame Vulkan image allocations) and overlap-only damage expansion so typing or scrolling outside blurred panels never triggers unnecessary blur passes at 250 Hz.
+- **Fixed & Upgraded `crystal-anim` (Renderer-Agnostic + True Genie-Slide)**:
+  - Captures live window snapshots via `view_pre_minimize_signal` *before* the view node is disabled, renders on `layer::UNMANAGED` (below dock/panels), and deforms the window through a **16-slice curved Genie-Slide funnel mesh** on Vulkan & GLES2.
+  - Smooth spring open/close, inactive window dimming, fullscreen morph, and cursor shake — with zero raw OpenGL calls for overlays.
+- **Renderer-Agnostic `crystal-overview`**:
+  - GNOME-style workspace & window card overview with live previews, workspace name pills, multi-monitor drag & drop, and smooth spring transitions — ported off raw `glGenTextures`/`OpenGL::render_texture` to `wf::texture_t` + `wf::render_pass_t`.
+- **Native Dynamic Tiler (`crystal-tile`)**:
+  - Per-workspace **Master + Stack**, **Columns**, **BSP Spiral**, and **Floating** layouts with configurable gaps, IPC control (`crystal-tile/*`), and **live shared-border drag resizing**.
+- **Per-App & Per-Output VRR + XWayland Fractional Scaling**:
+  - Fixed `apply_vrr` state commit in `output-layout.cpp` and added `set vrr` / `unset vrr` actions in `window-rules`.
+  - Native `workarounds/force_xwayland_scaling` toggle for crisp vs compositor-scaled X11 apps.
+- **Slim & Fast**:
+  - Unused stock bloat plugins (`cube`, `wobbly`, `wrot`, `invert`, `zoom`, `vswipe`, `extra-gestures`) pruned from default build, keeping memory footprint and idle wakeups minimal.
 
-### Wayfire Dependencies
+---
 
-These are the dependencies needed for building Wayfire.
+## Building & Installing
 
-- [Cairo](https://cairographics.org)
-- [Pango](https://pango.gnome.org/) and PangoCairo
-- [FreeType](https://freetype.org)
-- [GLM](https://glm.g-truc.net)
-- [libdrm](https://dri.freedesktop.org/wiki/DRM/)
-- [libevdev](https://freedesktop.org/wiki/Software/libevdev/)
-- [libGL](https://mesa3d.org)
-- [libinput](https://freedesktop.org/wiki/Software/libinput/)
-- [libjpeg](https://libjpeg-turbo.org)
-- [libpng](http://libpng.org/pub/png/libpng.html)
-- [libxkbcommon](https://xkbcommon.org)
-- [libxml2](http://xmlsoft.org/)
-- [Pixman](https://pixman.org)
-- [pkg-config](https://freedesktop.org/wiki/Software/pkg-config/)
-- [Wayland](https://wayland.freedesktop.org)
-- [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols)
-- [wf-config](https://github.com/WayfireWM/wf-config)
-- [wlroots](https://github.com/swaywm/wlroots)
+Dependencies: `meson`, `ninja`, `c++` (GCC/Clang C++17), `glslang` / `glslangValidator`, `vulkan`, `wayland-server`, `wlroots` dependencies, `wf-config`, `cairo`, `pango`, `pangocairo`, `gdk-pixbuf-2.0`, `gio-unix-2.0`.
 
-### wlroots Dependencies
+```bash
+git clone --recursive https://github.com/laghert/llwm.git
+cd llwm
 
-These are the dependencies needed for building wlroots, and should be installed before building it.
-They are relevant for cases when the system doesn't have a version of wlroots installed.
+meson setup build-vk \
+  --buildtype=release \
+  -Duse_system_wfconfig=enabled \
+  -Duse_system_wlroots=disabled \
+  -Dvulkan_effects=true
 
-#### DRM Backend (required)
-
-- [libdisplay-info-dev](https://gitlab.freedesktop.org/emersion/libdisplay-info)
-- [hwdata-dev](https://github.com/vcrhonek/hwdata)
-
-#### GLES2 renderer (required)
-- [libglvnd](https://gitlab.freedesktop.org/glvnd/libglvnd)
-- [mesa](https://gitlab.freedesktop.org/mesa/mesa) (with libEGL and gbm support)
-
-#### Libinput Backend (required)
-- [libinput](https://gitlab.freedesktop.org/libinput/libinput)
-
-#### Session Provider (required)
-
-- libudev (via [systemd](https://systemd.io/) **or** other providers)
-- [seatd](https://git.sr.ht/~kennylevinsen/seatd)
-
-#### XWayland Support (optional)
-
-- [xcb](https://xcb.freedesktop.org/)
-- [xcb-composite](https://xorg.freedesktop.org/wiki/)
-- [xcb-render](https://xorg.freedesktop.org/wiki/)
-- [xcb-xfixes](https://xorg.freedesktop.org/wiki/)
-
-#### X11 Backend (optional)
-
-- [xcb](https://xcb.freedesktop.org/)
-- [x11-xcb](https://xcb.freedesktop.org/)
-- [xcb-xinput](https://xorg.freedesktop.org/wiki/)
-- [xcb-xfixes](https://xorg.freedesktop.org/wiki/)
-
-## Installation
-
-The easiest way to install Wayfire, wf-shell and WCM to get a functional desktop is to use the [install scripts](https://github.com/WayfireWM/wf-install).
-
-Alternatively, you can build from source:
-
-``` sh
-meson build
-ninja -C build
-sudo ninja -C build install
+ninja -C build-vk
+sudo ninja -C build-vk install
 ```
 
-**Note**: `wf-config` and `wlroots` can be built as submodules, by specifying
-`-Duse_system_wfconfig=disabled` and `-Duse_system_wlroots=disabled` options to `meson`.
-This is the default if they are not present on your system.
+Running with Vulkan (recommended for simultaneous HDR + ICC + Liquid Glass blur):
 
-Installing [wf-shell](https://github.com/WayfireWM/wf-shell) is recommended for a complete experience.
-
-External plugins can be installed either manually or with `wayfire-plugin`, for example:
-
-```sh
-wayfire-plugin install https://github.com/soreau/pixdecor
+```bash
+WLR_RENDERER=vulkan llwm -c ~/.config/crystalde/wayfire.ini
 ```
 
-See [Managing External Plugins](docs/wayfire-plugin.md) for more information.
+---
 
-###### Arch Linux
+## License
 
-[wayfire](https://aur.archlinux.org/packages/wayfire/) and [wayfire-git] are available in the [AUR].
-
-``` sh
-yay -S wayfire
-```
-
-[AUR]: https://aur.archlinux.org
-[wayfire-git]: https://aur.archlinux.org/packages/wayfire-git/
-
-###### Exherbo
-
-``` sh
-cave resolve -x wayfire
-```
-
-###### Fedora
-
-``` sh
-dnf install wayfire
-```
-
-###### FreeBSD
-Install the latest release and recommended addons with
-``` sh
-pkg install wayfire wayfire-plugins-extra wf-shell wcm
-```
-
-###### Gentoo
-Install the latest release with
-```sh
-emerge --ask --verbose wayfire
-```
-and to use the live version
-```sh
-emerge --ask --verbose "=gui-wm/wayfire-9999"
-```
-
-###### NixOS
-
-Enable Wayfire in your NixOS configuration:
-```nix
-programs.wayfire = {
-  enable = true;
-  plugins = with pkgs.wayfirePlugins; [
-    wcm
-    wf-shell
-    wayfire-plugins-extra
-  ];
-};
-```
-
-###### Ubuntu/Debian 13
-
-```
-apt install wayfire
-```
-
-###### Void
-
-``` sh
-xbps-install -S wayfire
-```
-
-## Configuration
-
-Copy [`wayfire.ini`] to `~/.config/wayfire.ini` or `~/.config/wayfire/wayfire.ini`.
-Before running Wayfire, you may want to change the command to start a terminal.
-See the [Configuration] document for information on the options.
-
-[`wayfire.ini`]: wayfire.ini
-
-## Running
-
-Run [`wayfire`][Manual] from a TTY, or via a Wayland-compatible login manager.
+`llwm` is derived from Wayfire and `wlroots`, licensed under the **MIT License** (see [LICENSE](LICENSE)).

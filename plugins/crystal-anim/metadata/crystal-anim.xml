@@ -1,0 +1,61 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="crystal-anim">
+		<_short>CrystalDE Window Animations</_short>
+		<_long>Compositor-side window transforms, IPC animation API (anim/set-window-transform), inactive window dimming, and fullscreen morph.</_long>
+		<category>Effects</category>
+		<option name="inactive_dim" type="double">
+			<_short>Inactive window opacity</_short>
+			<_long>Opacity multiplier for unfocused toplevel windows (1.0 disables dimming).</_long>
+			<default>0.94</default>
+			<min>0.5</min>
+			<max>1.0</max>
+			<precision>0.01</precision>
+		</option>
+		<option name="dim_duration" type="int">
+			<_short>Focus dim duration (ms)</_short>
+			<_long>Transition duration in milliseconds when focus changes.</_long>
+			<default>180</default>
+			<min>0</min>
+			<max>1000</max>
+		</option>
+		<option name="fullscreen_morph" type="bool">
+			<_short>Fullscreen morph</_short>
+			<_long>Smoothly morph window scale and position when toggling fullscreen.</_long>
+			<default>true</default>
+		</option>
+		<option name="morph_duration" type="int">
+			<_short>Morph duration (ms)</_short>
+			<_long>Duration in milliseconds for fullscreen morph animations.</_long>
+			<default>240</default>
+			<min>0</min>
+			<max>1000</max>
+		</option>
+		<option name="shake_cursor" type="bool">
+			<_short>Shake cursor to find</_short>
+			<_long>Temporarily enlarge the cursor when shaking the pointer rapidly (KDE Plasma style).</_long>
+			<default>true</default>
+		</option>
+		<option name="shake_cursor_scale" type="double">
+			<_short>Shake cursor max scale</_short>
+			<_long>Maximum magnification factor when shaking the cursor.</_long>
+			<default>3.2</default>
+			<min>1.5</min>
+			<max>6.0</max>
+			<precision>0.1</precision>
+		</option>
+		<option name="shake_cursor_sensitivity" type="double">
+			<_short>Shake cursor sensitivity</_short>
+			<_long>Sensitivity of shake gesture detection (higher triggers more easily).</_long>
+			<default>1.0</default>
+			<min>0.4</min>
+			<max>2.5</max>
+			<precision>0.1</precision>
+		</option>
+		<option name="overview_close_button" type="bool">
+			<_short>Overview close button</_short>
+			<_long>Show a GNOME-style X close button on each window in legacy scale.</_long>
+			<default>false</default>
+		</option>
+	</plugin>
+</wayfire>

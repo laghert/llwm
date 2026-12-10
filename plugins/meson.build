@@ -56,11 +56,9 @@ plugins = [
   'ipc',
   'protocols',
   'vswitch',
-  'wobbly',
   'grid',
   'decor',
   'animate',
-  'cube',
   'window-rules',
   'blur',
   'tile',
@@ -68,6 +66,9 @@ plugins = [
   'scale',
   'single_plugins',
   'ipc-rules',
+  'crystal-anim',
+  'crystal-overview',
+  'crystal-tile',
 ]
 
 devenv = environment()

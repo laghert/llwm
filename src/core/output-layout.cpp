@@ -932,10 +932,10 @@ struct output_layout_output_t
         const bool adaptive_sync_enabled = (handle->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED);
         if (adaptive_sync_enabled != want_vrr_enabled)
         {
-            wlr_output_state_set_adaptive_sync_enabled(&pending_state.pending, current_state.vrr);
+            wlr_output_state_set_adaptive_sync_enabled(&pending_state.pending, want_vrr_enabled);
             if (pending_state.test_and_commit(handle))
             {
-                LOGC(OUTPUT, "Changed adaptive sync on output: ", handle->name, " to ", current_state.vrr);
+                LOGC(OUTPUT, "Changed adaptive sync on output: ", handle->name, " to ", want_vrr_enabled);
             } else
             {
                 LOGE("Failed to change adaptive sync on output: ", handle->name);

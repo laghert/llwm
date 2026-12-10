@@ -1,0 +1,62 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="crystal-tile">
+		<_short>Crystal Dynamic Tiler</_short>
+		<_long>Automatic dynamic tiling layouts (Master-Stack, Columns, BSP) with live shared-border drag resizing.</_long>
+		<category>Window Management</category>
+		<option name="default_layout" type="string">
+			<_short>Default workspace layout</_short>
+			<default>floating</default>
+			<desc>
+				<value>floating</value>
+				<_name>Floating</_name>
+			</desc>
+			<desc>
+				<value>master_stack</value>
+				<_name>Master + Stack</_name>
+			</desc>
+			<desc>
+				<value>columns</value>
+				<_name>Columns</_name>
+			</desc>
+			<desc>
+				<value>bsp</value>
+				<_name>BSP Spiral</_name>
+			</desc>
+		</option>
+		<option name="inner_gaps" type="int">
+			<_short>Inner gaps (px)</_short>
+			<default>10</default>
+			<min>0</min>
+			<max>64</max>
+		</option>
+		<option name="outer_gaps" type="int">
+			<_short>Outer gaps (px)</_short>
+			<default>10</default>
+			<min>0</min>
+			<max>64</max>
+		</option>
+		<option name="master_ratio" type="double">
+			<_short>Master split ratio</_short>
+			<default>0.55</default>
+			<min>0.25</min>
+			<max>0.80</max>
+		</option>
+		<option name="cycle_layout" type="activator">
+			<_short>Cycle tiling layout</_short>
+			<default>&lt;super&gt; &lt;shift&gt; KEY_SPACE</default>
+		</option>
+		<option name="toggle_floating" type="activator">
+			<_short>Toggle active window floating</_short>
+			<default>&lt;super&gt; &lt;shift&gt; KEY_F</default>
+		</option>
+		<option name="grow_master" type="activator">
+			<_short>Grow master width</_short>
+			<default>&lt;super&gt; &lt;alt&gt; KEY_RIGHT</default>
+		</option>
+		<option name="shrink_master" type="activator">
+			<_short>Shrink master width</_short>
+			<default>&lt;super&gt; &lt;alt&gt; KEY_LEFT</default>
+		</option>
+	</plugin>
+</wayfire>

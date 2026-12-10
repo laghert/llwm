@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="crystal-overview">
+		<_short>CrystalDE Overview</_short>
+		<_long>Unified GNOME-style Overview (windows, workspaces, app icons, hover close button, and drag-and-drop) across all monitors.</_long>
+		<category>Desktop</category>
+		<option name="duration" type="int">
+			<_short>Animation duration (ms)</_short>
+			<_long>Transition duration in milliseconds when entering or leaving Overview.</_long>
+			<default>260</default>
+			<min>0</min>
+			<max>1000</max>
+		</option>
+		<option name="top_margin" type="int">
+			<_short>Top reserved margin</_short>
+			<_long>Space reserved at the top for CrystalDrawer search bar.</_long>
+			<default>156</default>
+			<min>48</min>
+			<max>400</max>
+		</option>
+		<option name="bottom_margin" type="int">
+			<_short>Bottom reserved margin</_short>
+			<_long>Space reserved at the bottom for CrystalDock.</_long>
+			<default>92</default>
+			<min>0</min>
+			<max>250</max>
+		</option>
+		<option name="spacing" type="int">
+			<_short>Card spacing</_short>
+			<_long>Gap in pixels between window cards.</_long>
+			<default>28</default>
+			<min>8</min>
+			<max>96</max>
+		</option>
+	</plugin>
+</wayfire>

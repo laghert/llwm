@@ -1,9 +1,13 @@
 #pragma once
 #include "wayfire/geometry.hpp"
+#include <vector>
 #include <wayfire/core.hpp>
 #include <wayfire/opengl.hpp>
 #include <wayfire/render-manager.hpp>
 #include <wayfire/region.hpp>
+#if WF_HAS_VULKANFX
+#include <wayfire/vulkan.hpp>
+#endif
 
 /* The MIT License (MIT)
  *
@@ -94,6 +98,7 @@ class wf_blur_base
     /* used to store temporary results in blur algorithms, cleaned up in base
      * destructor */
     wf::auxilliary_buffer_t fb[2];
+    std::vector<wf::auxilliary_buffer_t> vk_mip_fbs;
     wf::geometry_t prepared_geometry;
 
     /* the program created by the given algorithm, cleaned up in base destructor */
@@ -127,6 +132,10 @@ class wf_blur_base
      * returns the index of the fb where the result is stored (0 or 1) */
     virtual int blur_fb0(const wf::region_t& blur_region, int width, int height) = 0;
 
+#if WF_HAS_VULKANFX
+    virtual int blur_vk_mips(int width, int height, int iterations);
+#endif
+
   public:
     wf_blur_base(std::string name);
     virtual ~wf_blur_base();
@@ -152,6 +161,12 @@ class wf_blur_base
      */
     void render(wf::gles_texture_t src_tex, wf::geometry_t src_box, const wf::regionf_t& damage,
         const wf::render_target_t& background_source_fb, const wf::render_target_t& target_fb);
+
+#if WF_HAS_VULKANFX
+    void render_vulkan(wf::render_pass_t& pass, std::shared_ptr<wf::texture_t> src_tex,
+        wf::geometry_t src_box, const wf::regionf_t& damage,
+        const wf::render_target_t& background_source_fb, const wf::render_target_t& target_fb);
+#endif
 };
 
 std::unique_ptr<wf_blur_base> create_box_blur();

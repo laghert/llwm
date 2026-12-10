@@ -19,7 +19,7 @@
 
 static std::string get_version_string()
 {
-    return std::string(WAYFIRE_VERSION) + "-" + wf::version::git_commit +
+    return std::string("llwm ") + WAYFIRE_VERSION + "-" + wf::version::git_commit +
            " (" + __DATE__ + ") branch " + wf::version::git_branch +
            " wlroots-" + WLR_VERSION_STR;
 }
@@ -32,10 +32,10 @@ static void print_version_and_exit()
 
 static void print_help()
 {
-    std::cout << "Wayfire: " << get_version_string() << std::endl;
-    std::cout << "Usage: wayfire [OPTION]...\n" << std::endl;
+    std::cout << "llwm (Laghert Labs Window Manager): " << get_version_string() << std::endl;
+    std::cout << "Usage: llwm [OPTION]...\n" << std::endl;
     std::cout << " -c,  --config            specify config file to use " <<
-        "(overrides WAYFIRE_CONFIG_FILE from the environment)" << std::endl;
+        "(overrides LLWM_CONFIG_FILE / WAYFIRE_CONFIG_FILE from the environment)" << std::endl;
     std::cout << " -B,  --config-backend    specify config backend to use" <<
         std::endl;
     std::cout << " -h,  --help              print this help" << std::endl;
@@ -407,7 +407,15 @@ int main(int argc, char *argv[])
         std::abort();
     });
 
-    LOGI("Starting wayfire: ", get_version_string());
+    if (char *llwm_cfg = getenv("LLWM_CONFIG_FILE"))
+    {
+        if (*llwm_cfg && !getenv("WAYFIRE_CONFIG_FILE"))
+        {
+            setenv("WAYFIRE_CONFIG_FILE", llwm_cfg, 1);
+        }
+    }
+
+    LOGI("Starting llwm (Laghert Labs Window Manager): ", get_version_string());
     /* First create display and initialize safe-list's event loop, so that
      * wf objects (which depend on safe-list) can work */
     auto display = wl_display_create();
