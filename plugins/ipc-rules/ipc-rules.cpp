@@ -128,7 +128,22 @@ class ipc_rules_t : public wf::plugin_interface_t,
         }
 
         auto response = wf::ipc::json_ok();
-        wf::get_core().default_wm->focus_request(toplevel);
+        if (toplevel->minimized)
+        {
+            wf::get_core().default_wm->minimize_request(toplevel, false);
+        }
+        if (auto out = toplevel->get_output())
+        {
+            if (auto ws = out->wset())
+            {
+                const auto main_ws = ws->get_view_main_workspace(toplevel);
+                if (main_ws != ws->get_current_workspace())
+                {
+                    ws->request_workspace(main_ws);
+                }
+            }
+        }
+        wf::get_core().default_wm->focus_raise_view(toplevel);
         return response;
     };
 

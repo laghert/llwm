@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -647,10 +648,35 @@ class crystal_anim_t : public wf::plugin_interface_t
     std::deque<cursor_sample_t> cursor_samples;
     std::map<wf::output_t*, cursor_output_hooks_t> cursor_hooks;
     bool cursor_hidden = false;
+    bool capture_cursor_hidden = false;
+    wf::wl_timer<false> capture_cursor_timer;
     bool shake_active = false;
     spring_1d_t cursor_scale_spring{1.0f};
     float cursor_scale_current = 1.0f;
     float cursor_scale_target = 1.0f;
+
+    // --- Dock Pressure Barrier (raw libinput delta_y/delta_x) ---
+    struct dock_pressure_state_t
+    {
+        double pressure = 0.0;
+        clock::time_point last_event{};
+        clock::time_point last_trigger{};
+        std::string position = "bottom";
+        double threshold = 85.0;
+        int buttons_held = 0;
+    };
+
+    dock_pressure_state_t dock_pressure;
+    std::set<wf::ipc::client_interface_t*> dock_pressure_clients;
+
+    wf::signal::connection_t<wf::ipc::client_disconnected_signal> on_ipc_client_disconnected =
+        [this] (wf::ipc::client_disconnected_signal *ev)
+    {
+        if (ev && ev->client)
+        {
+            dock_pressure_clients.erase(ev->client);
+        }
+    };
     clock::time_point shake_last_triggered;
 
     struct cursor_pixel_data_t
@@ -829,6 +855,7 @@ class crystal_anim_t : public wf::plugin_interface_t
         };
     }
 
+#ifdef WF_HAS_PRE_MINIMIZE
     wf::signal::connection_t<wf::view_pre_minimize_signal> on_view_pre_minimize =
         [this] (wf::view_pre_minimize_signal *ev)
     {
@@ -924,6 +951,7 @@ class crystal_anim_t : public wf::plugin_interface_t
         closing_anims.push_back(std::move(anim));
         ensure_hook(wo);
     };
+#endif
 
     wf::signal::connection_t<wf::view_minimized_signal> on_view_minimized =
         [this] (wf::view_minimized_signal *ev)
@@ -1194,10 +1222,14 @@ class crystal_anim_t : public wf::plugin_interface_t
     };
 
     wf::signal::connection_t<wf::post_input_event_signal<wlr_pointer_motion_event>> on_pointer_motion =
-        [this] (wf::post_input_event_signal<wlr_pointer_motion_event> *)
+        [this] (wf::post_input_event_signal<wlr_pointer_motion_event> *ev)
     {
         handle_pointer_moved();
         update_overview_hover();
+        if (ev && ev->event)
+        {
+            handle_dock_pressure(ev->event->delta_x, ev->event->delta_y);
+        }
     };
 
     wf::signal::connection_t<wf::post_input_event_signal<wlr_pointer_motion_absolute_event>> on_pointer_motion_abs =
@@ -1210,6 +1242,17 @@ class crystal_anim_t : public wf::plugin_interface_t
     wf::signal::connection_t<wf::input_event_signal<wlr_pointer_button_event>> on_pointer_button =
         [this] (wf::input_event_signal<wlr_pointer_button_event> *ev)
     {
+        if (ev && ev->event)
+        {
+            if (ev->event->state == WL_POINTER_BUTTON_STATE_PRESSED)
+            {
+                dock_pressure.buttons_held++;
+                dock_pressure.pressure = 0.0;
+            } else if (ev->event->state == WL_POINTER_BUTTON_STATE_RELEASED && dock_pressure.buttons_held > 0)
+            {
+                dock_pressure.buttons_held--;
+            }
+        }
         handle_overview_pointer_button(ev);
     };
 
@@ -1220,7 +1263,9 @@ class crystal_anim_t : public wf::plugin_interface_t
         wf::get_core().connect(&on_plugin_activated);
         wf::get_core().connect(&on_view_mapped);
         wf::get_core().connect(&on_view_pre_unmap);
+#ifdef WF_HAS_PRE_MINIMIZE
         wf::get_core().connect(&on_view_pre_minimize);
+#endif
         wf::get_core().connect(&on_view_minimized);
         wf::get_core().connect(&on_view_disappeared);
         wf::get_core().connect(&on_fullscreen_req);
@@ -1258,19 +1303,51 @@ class crystal_anim_t : public wf::plugin_interface_t
             {
                 return ipc_set_minimize_targets(data);
             });
+        ipc_repo->register_method("anim/set-cursor-hidden",
+            [this] (const wf::json_t& data) -> wf::json_t
+            {
+                return ipc_set_cursor_hidden(data);
+            });
+        ipc_repo->register_method("anim/watch-dock-pressure",
+            [this] (const wf::json_t& data, wf::ipc::client_interface_t *client) -> wf::json_t
+            {
+                return ipc_watch_dock_pressure(data, client);
+            });
+        ipc_repo->register_method("anim/set-dock-pressure-config",
+            [this] (const wf::json_t& data) -> wf::json_t
+            {
+                return ipc_set_dock_pressure_config(data);
+            });
+        ipc_repo->connect(&on_ipc_client_disconnected);
     }
 
     void fini() override
     {
+        on_ipc_client_disconnected.disconnect();
+        dock_pressure_clients.clear();
         ipc_repo->unregister_method("anim/set-window-transform");
         ipc_repo->unregister_method("anim/clear-window-transform");
         ipc_repo->unregister_method("anim/set-minimize-targets");
+        ipc_repo->unregister_method("anim/set-cursor-hidden");
+        ipc_repo->unregister_method("anim/watch-dock-pressure");
+        ipc_repo->unregister_method("anim/set-dock-pressure-config");
+        capture_cursor_timer.disconnect();
+        if (capture_cursor_hidden)
+        {
+            if (!cursor_hidden)
+            {
+                wf::get_core().unhide_cursor();
+            }
+            capture_cursor_hidden = false;
+        }
 
         on_focus_changed.disconnect();
         on_plugin_activated.disconnect();
         on_view_mapped.disconnect();
         on_view_pre_unmap.disconnect();
+#ifdef WF_HAS_PRE_MINIMIZE
         on_view_pre_minimize.disconnect();
+#endif
         on_view_minimized.disconnect();
         on_view_disappeared.disconnect();
         on_fullscreen_req.disconnect();
@@ -1792,6 +1869,200 @@ class crystal_anim_t : public wf::plugin_interface_t
             }
         }
         return nullptr;
+    }
+
+    void set_capture_cursor_hidden(bool hidden)
+    {
+        if (hidden == capture_cursor_hidden)
+        {
+            if (hidden)
+            {
+                capture_cursor_timer.disconnect();
+                capture_cursor_timer.set_timeout(3000, [this] ()
+                {
+                    set_capture_cursor_hidden(false);
+                    return false;
+                });
+            }
+            return;
+        }
+        capture_cursor_hidden = hidden;
+        if (hidden)
+        {
+            if (!cursor_hidden)
+            {
+                wf::get_core().hide_cursor();
+            }
+            for (auto *wo : wf::get_core().output_layout->get_outputs())
+            {
+                wo->render->damage_whole();
+            }
+            capture_cursor_timer.disconnect();
+            capture_cursor_timer.set_timeout(3000, [this] ()
+            {
+                set_capture_cursor_hidden(false);
+                return false;
+            });
+        } else
+        {
+            capture_cursor_timer.disconnect();
+            if (!cursor_hidden)
+            {
+                wf::get_core().unhide_cursor();
+            }
+            for (auto *wo : wf::get_core().output_layout->get_outputs())
+            {
+                wo->render->damage_whole();
+            }
+        }
+    }
+
+    wf::json_t ipc_set_cursor_hidden(const wf::json_t& data)
+    {
+        bool hidden = false;
+        if (data.has_member("hidden") && data["hidden"].is_bool())
+        {
+            hidden = data["hidden"].as_bool();
+        }
+        set_capture_cursor_hidden(hidden);
+        wf::json_t resp;
+        resp["ok"] = true;
+        resp["hidden"] = capture_cursor_hidden;
+        return resp;
+    }
+
+    void apply_dock_pressure_config(const wf::json_t& data)
+    {
+        if (data.has_member("position") && data["position"].is_string())
+        {
+            auto p = data["position"].as_string();
+            if (p == "bottom" || p == "left" || p == "right")
+            {
+                dock_pressure.position = p;
+                dock_pressure.pressure = 0.0;
+            }
+        }
+        if (data.has_member("threshold") && data["threshold"].is_double())
+        {
+            dock_pressure.threshold = std::clamp(data["threshold"].as_double(), 20.0, 400.0);
+        } else if (data.has_member("threshold") && data["threshold"].is_int())
+        {
+            dock_pressure.threshold = std::clamp(static_cast<double>(data["threshold"].as_int()), 20.0, 400.0);
+        }
+    }
+
+    wf::json_t ipc_watch_dock_pressure(const wf::json_t& data, wf::ipc::client_interface_t *client)
+    {
+        apply_dock_pressure_config(data);
+        if (client)
+        {
+            dock_pressure_clients.insert(client);
+        }
+        return wf::ipc::json_ok();
+    }
+
+    wf::json_t ipc_set_dock_pressure_config(const wf::json_t& data)
+    {
+        apply_dock_pressure_config(data);
+        return wf::ipc::json_ok();
+    }
+
+    void handle_dock_pressure(double dx, double dy)
+    {
+        if (dock_pressure_clients.empty() || dock_pressure.buttons_held > 0)
+        {
+            dock_pressure.pressure = 0.0;
+            return;
+        }
+
+        const auto now = clock::now();
+        if (dock_pressure.last_trigger != clock::time_point{} &&
+            std::chrono::duration<double, std::milli>(now - dock_pressure.last_trigger).count() < 350.0)
+        {
+            return;
+        }
+
+        const auto pos = wf::get_core().get_cursor_position();
+        auto *wo = find_output_at(pos);
+        if (!wo)
+        {
+            dock_pressure.pressure = 0.0;
+            return;
+        }
+
+        const auto og = wo->get_layout_geometry();
+        bool at_edge = false;
+        double push_delta = 0.0;
+        double cross_delta = 0.0;
+
+        if (dock_pressure.position == "left")
+        {
+            at_edge = (pos.x <= og.x + 2.0);
+            push_delta = -dx;
+            cross_delta = std::abs(dy);
+        } else if (dock_pressure.position == "right")
+        {
+            at_edge = (pos.x >= og.x + og.width - 2.0);
+            push_delta = dx;
+            cross_delta = std::abs(dy);
+        } else
+        {
+            at_edge = (pos.y >= og.y + og.height - 2.0);
+            push_delta = dy;
+            cross_delta = std::abs(dx);
+        }
+
+        if (!at_edge)
+        {
+            dock_pressure.pressure = 0.0;
+            return;
+        }
+
+        if (dock_pressure.last_event != clock::time_point{})
+        {
+            const double dt_ms = std::chrono::duration<double, std::milli>(now - dock_pressure.last_event).count();
+            if (dt_ms > 500.0)
+            {
+                dock_pressure.pressure = 0.0;
+            } else if (dt_ms > 0.0)
+            {
+                dock_pressure.pressure *= std::exp(-dt_ms / 250.0);
+            }
+        }
+        dock_pressure.last_event = now;
+
+        if (push_delta < -2.0)
+        {
+            dock_pressure.pressure = 0.0;
+            return;
+        }
+
+        if (push_delta > 0.0 && cross_delta <= push_delta * 2.5 + 2.0)
+        {
+            dock_pressure.pressure += push_delta;
+        }
+
+        if (dock_pressure.pressure >= dock_pressure.threshold)
+        {
+            dock_pressure.pressure = 0.0;
+            dock_pressure.last_trigger = now;
+
+            wf::json_t msg;
+            msg["event"] = "dock-pressure";
+            msg["output"] = wo->to_string();
+            msg["x"] = pos.x - og.x;
+            msg["y"] = pos.y - og.y;
+            for (auto it = dock_pressure_clients.begin(); it != dock_pressure_clients.end(); )
+            {
+                if (!(*it)->send_json(msg))
+                {
+                    it = dock_pressure_clients.erase(it);
+                } else
+                {
+                    ++it;
+                }
+            }
+        }
     }
 
     wf::json_t ipc_set_minimize_targets(const wf::json_t& data)

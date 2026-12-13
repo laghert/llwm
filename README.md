@@ -21,9 +21,9 @@
   - Persistent per-mip `auxilliary_buffer_t` ping-pong chain (zero per-frame Vulkan image allocations) and overlap-only damage expansion so typing or scrolling outside blurred panels never triggers unnecessary blur passes at 250 Hz.
 - **Fixed & Upgraded `crystal-anim` (Renderer-Agnostic + True Genie-Slide)**:
   - Captures live window snapshots via `view_pre_minimize_signal` *before* the view node is disabled, renders on `layer::UNMANAGED` (below dock/panels), and deforms the window through a **16-slice curved Genie-Slide funnel mesh** on Vulkan & GLES2.
-  - Smooth spring open/close, inactive window dimming, fullscreen morph, and cursor shake — with zero raw OpenGL calls for overlays.
+  - Smooth spring open/close, inactive window dimming, fullscreen morph, cursor shake, capture cursor hiding (`anim/set-cursor-hidden`), and raw libinput dock pressure barrier (`anim/watch-dock-pressure`, `anim/set-dock-pressure-config`) — with zero raw OpenGL calls for overlays.
 - **Renderer-Agnostic `crystal-overview`**:
-  - GNOME-style workspace & window card overview with live previews, workspace name pills, multi-monitor drag & drop, and smooth spring transitions — ported off raw `glGenTextures`/`OpenGL::render_texture` to `wf::texture_t` + `wf::render_pass_t`.
+  - GNOME-style workspace & window card overview with live previews, workspace name pills, mouse wheel workspace switching, multi-monitor drag & drop, unminimize-on-select (`focus_and_raise_card`), and smooth spring transitions — ported off raw `glGenTextures`/`OpenGL::render_texture` to `wf::texture_t` + `wf::render_pass_t`.
 - **Native Dynamic Tiler (`crystal-tile`)**:
   - Per-workspace **Master + Stack**, **Columns**, **BSP Spiral**, and **Floating** layouts with configurable gaps, IPC control (`crystal-tile/*`), and **live shared-border drag resizing**.
 - **Per-App & Per-Output VRR + XWayland Fractional Scaling**:
@@ -57,6 +57,14 @@ Running with Vulkan (recommended for simultaneous HDR + ICC + Liquid Glass blur)
 ```bash
 WLR_RENDERER=vulkan llwm -c ~/.config/crystalde/wayfire.ini
 ```
+
+---
+
+## Documentation
+
+- [CrystalDE Plugins & IPC Reference (`docs/CRYSTAL-PLUGINS.md`)](docs/CRYSTAL-PLUGINS.md)
+- [Wayfire Plugin Overview (`docs/wayfire-plugin.md`)](docs/wayfire-plugin.md)
+- [Plugin Authoring Guide (`docs/wayfire-plugin-author.md`)](docs/wayfire-plugin-author.md)
 
 ---
 

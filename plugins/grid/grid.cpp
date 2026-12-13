@@ -220,6 +220,10 @@ class wayfire_grid : public wf::plugin_interface_t, public wf::per_output_tracke
     {
         for (auto& view : ev->output->wset()->get_views(wf::WSET_MAPPED_ONLY))
         {
+            if (view->pending_fullscreen())
+            {
+                continue;
+            }
             auto data = view->get_data_safe<wf_grid_slot_data>();
 
             /* Detect if the view was maximized outside of the grid plugin */

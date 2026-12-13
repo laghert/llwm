@@ -693,6 +693,38 @@ class crystal_overview_t : public wf::plugin_interface_t
         handle_pointer_button(ev);
     };
 
+    wf::signal::connection_t<wf::input_event_signal<wlr_pointer_axis_event>> on_pointer_axis =
+        [this] (wf::input_event_signal<wlr_pointer_axis_event> *ev)
+    {
+        if (!active || closing || !ev || !ev->event || std::fabs(ev->event->delta) < 0.01)
+        {
+            return;
+        }
+        const auto pos = wf::get_core().get_cursor_position();
+        if (point_over_dock(pos) || point_over_search_bar(pos))
+        {
+            return;
+        }
+        auto *wo = find_output_at(pos);
+        if (!wo || !wo->wset())
+        {
+            return;
+        }
+        const auto grid = wo->wset()->get_workspace_grid_size();
+        if (grid.width <= 1)
+        {
+            return;
+        }
+        const int step = (ev->event->delta > 0.0) ? 1 : -1;
+        auto cur = wo->wset()->get_current_workspace();
+        const int nx = std::clamp(cur.x + step, 0, grid.width - 1);
+        if (nx != cur.x)
+        {
+            wo->wset()->request_workspace({nx, cur.y});
+            schedule_all_redraws();
+        }
+    };
+
     wf::signal::connection_t<wf::input_event_signal<wlr_keyboard_key_event>> on_keyboard_key =
         [this] (wf::input_event_signal<wlr_keyboard_key_event> *ev)
     {
@@ -711,6 +743,7 @@ class crystal_overview_t : public wf::plugin_interface_t
         wf::get_core().connect(&on_pointer_motion);
         wf::get_core().connect(&on_pointer_motion_abs);
         wf::get_core().connect(&on_pointer_button);
+        wf::get_core().connect(&on_pointer_axis);
         wf::get_core().connect(&on_keyboard_key);
         wf::get_core().output_layout->connect(&on_output_added);
         wf::get_core().output_layout->connect(&on_output_removed);
@@ -2685,13 +2718,7 @@ class crystal_overview_t : public wf::plugin_interface_t
                     finish_drop(*c, pos);
                 } else
                 {
-                    if (c->output && c->ws != c->output->wset()->get_current_workspace())
-                    {
-                        c->output->wset()->request_workspace(c->ws);
-                    }
-                    keep_visible_id = c->view_id;
-                    wf::get_core().seat->focus_view(c->view);
-                    close_overview();
+                    focus_and_raise_card(c);
                 }
                 return;
             }
@@ -2925,21 +2952,31 @@ class crystal_overview_t : public wf::plugin_interface_t
         }
     }
 
-    void activate_selected_card()
+    void focus_and_raise_card(card_t *c)
     {
-        const uint32_t target = selected_card_id != 0 ? selected_card_id : hovered_card_id;
-        auto *c = find_card(target);
         if (!c || !c->view || !c->view->is_mapped())
         {
             return;
         }
-        if (c->output && c->ws != c->output->wset()->get_current_workspace())
+        auto target_view = c->view;
+        if (c->output && c->output->wset() && c->ws != c->output->wset()->get_current_workspace())
         {
             c->output->wset()->request_workspace(c->ws);
         }
+        if (target_view->minimized)
+        {
+            wf::get_core().default_wm->minimize_request(target_view, false);
+        }
         keep_visible_id = c->view_id;
-        wf::get_core().seat->focus_view(c->view);
         close_overview();
+        wf::get_core().default_wm->focus_raise_view(target_view);
+    }
+
+    void activate_selected_card()
+    {
+        const uint32_t target = selected_card_id != 0 ? selected_card_id : hovered_card_id;
+        auto *c = find_card(target);
+        focus_and_raise_card(c);
     }
 
     void close_selected_card()
@@ -3409,7 +3446,8 @@ class crystal_overview_t : public wf::plugin_interface_t
             for (int x = 0; x < S; ++x)
             {
                 const float d = std::hypot(x - c, y - c) / (S * 0.48f);
-                const float a = std::clamp(1.0f - d * d, 0.0f, 1.0f) * 0.42f;
+                const float t = std::clamp(1.0f - d, 0.0f, 1.0f);
+                const float a = t * t * t * 0.16f;
                 const size_t idx = (static_cast<size_t>(y) * S + x) * 4;
                 rgba[idx + 3] = static_cast<uint8_t>(a * 255.0f);
             }
@@ -4324,7 +4362,7 @@ class crystal_overview_t : public wf::plugin_interface_t
             {
                 wf::dimensionsf_t logical{0, 0};
                 auto tex = bar.node->to_texture(&logical);
-                if (!tex)
+                if (!tex || logical.width < 24.0 || logical.height < 24.0)
                 {
                     continue;
                 }
