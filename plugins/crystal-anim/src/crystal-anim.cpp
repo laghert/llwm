@@ -1090,20 +1090,28 @@ class crystal_anim_t : public wf::plugin_interface_t
         const float tx = (old_cx + cur_tx) - new_cx;
         const float ty = (old_cy + cur_ty) - new_cy;
 
+        const float cur_alpha = entry.springs.alpha.sample(now).first;
+        const float cur_angle = entry.springs.angle.sample(now).first;
+
         transform_state_t start_state = entry.current;
         start_state.scale_x = sx;
         start_state.scale_y = sy;
         start_state.translation_x = tx;
         start_state.translation_y = ty;
+        start_state.alpha = cur_alpha;
+        start_state.angle = cur_angle;
         apply_transformer(view, start_state);
         entry.springs.rebase_geometry(sx, vsx, sy, vsy, tx, cur_vtx, ty, cur_vty, now);
         entry.current = start_state;
 
-        transform_state_t target_state = start_state;
+        transform_state_t target_state = entry.target;
         target_state.scale_x = 1.0f;
         target_state.scale_y = 1.0f;
         target_state.translation_x = 0.0f;
         target_state.translation_y = 0.0f;
+        target_state.alpha = (wayfire_view{view} != wf::get_core().seat->get_active_view() && inactive_dim < 0.999)
+            ? static_cast<float>(inactive_dim)
+            : 1.0f;
         animate_view(view, target_state, morph_duration, target_state.is_identity());
         entry.last_geometry = new_g;
     }
@@ -2135,6 +2143,18 @@ class crystal_anim_t : public wf::plugin_interface_t
         }
 
         const auto now = clock::now();
+        // Throttle shake-cursor sampling to ~125 Hz so 8 kHz mice do not flood
+        // cursor_samples (thousands of entries) and stall libinput event processing.
+        if (!cursor_samples.empty() &&
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                now - cursor_samples.back().t).count() < 8)
+        {
+            if (cursor_scale_current > 1.02f || shake_active)
+            {
+                schedule_cursor_redraw();
+            }
+            return;
+        }
         cursor_samples.push_back(cursor_sample_t{pos, now});
 
         // Keep 380ms sliding window
