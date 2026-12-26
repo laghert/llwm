@@ -297,8 +297,11 @@ void wf::pointer_t::handle_pointer_button(wlr_pointer_button_event *ev,
 
         handled_in_binding |= wf::get_core().bindings->handle_button(
             wf::buttonbinding_t{seat->priv->get_modifiers(), ev->button});
-    } else
+    } else if (count_pressed_buttons > 0)
     {
+        // A release without a matching press must not push the counter below
+        // zero: every later press-and-drag would then look like no button is
+        // held, and move/resize would lose the pointer at the output edge.
         count_pressed_buttons--;
     }
 

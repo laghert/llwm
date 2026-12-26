@@ -64,17 +64,25 @@ class wayfire_xdg_activation_protocol_impl : public wf::plugin_interface_t
 
             last_token = nullptr; // avoid reusing the same token
 
-            wayfire_view view = wf::wl_surface_to_wayfire_view(event->surface->resource);
+            auto root_surface = wlr_surface_get_root_surface(event->surface);
+            wayfire_view view = wf::wl_surface_to_wayfire_view(
+                root_surface ? root_surface->resource : event->surface->resource);
             if (!view)
             {
-                LOGE("Could not get view");
+                LOGD("Could not get view for xdg-activation surface");
                 return;
             }
 
             auto toplevel = wf::toplevel_cast(view);
             if (!toplevel)
             {
-                LOGE("Could not get toplevel view");
+                LOGD("Ignoring xdg-activation request for non-toplevel view");
+                return;
+            }
+
+            if (!toplevel->is_mapped() || !toplevel->get_keyboard_focus_surface())
+            {
+                LOGD("Ignoring xdg-activation request for unmapped view");
                 return;
             }
 
