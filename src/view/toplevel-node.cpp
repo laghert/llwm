@@ -113,13 +113,25 @@ std::string wf::toplevel_view_node_t::stringify() const
 
 class toplevel_view_render_instance_t : public wf::scene::translation_node_instance_t
 {
-    /* A view of another output is drawn here only while it lies across the boundary. */
+    /*
+     * Keep windows of other workspaces off neighbouring outputs: they lie completely outside of
+     * their own screen. Everything else must be drawn, in particular a dragged window: it is rendered
+     * as an overlay (with its node disabled) on whichever output the cursor is on, while its geometry
+     * still belongs to the output it came from.
+     */
     bool hidden_on(wf::output_t *output)
     {
         auto view = wf::toplevel_cast(
             dynamic_cast<wf::toplevel_view_node_t*>(self.get())->get_view());
-        return view && output && view->get_output() && (output != view->get_output()) &&
-               !crosses_own_output(view);
+        if (!view || !output || !view->get_output() || (output == view->get_output()) ||
+            !view->get_transformed_node()->is_enabled())
+        {
+            return false;
+        }
+
+        auto shared = wf::geometry_intersection(
+            view->get_output()->get_relative_geometry(), view->get_geometry());
+        return (shared.width <= 0) || (shared.height <= 0);
     }
 
   public:
@@ -145,7 +157,7 @@ class toplevel_view_render_instance_t : public wf::scene::translation_node_insta
     wf::scene::direct_scanout try_scanout(wf::output_t *output) override
     {
         wf::toplevel_view_node_t *tnode = dynamic_cast<wf::toplevel_view_node_t*>(self.get());
-        auto view = tnode->get_view();
+        auto view = wf::toplevel_cast(tnode->get_view());
 
         if (!view)
         {
@@ -153,7 +165,9 @@ class toplevel_view_render_instance_t : public wf::scene::translation_node_insta
         }
 
         auto og = output->get_relative_geometry();
-        if (hidden_on(output) || !(view->get_bounding_box() & og))
+        bool elsewhere = view->get_output() && (output != view->get_output()) &&
+            !crosses_own_output(view);
+        if (elsewhere || !(view->get_bounding_box() & og))
         {
             return wf::scene::direct_scanout::SKIP;
         }
