@@ -15,6 +15,33 @@ wf::toplevel_view_node_t::toplevel_view_node_t(wayfire_toplevel_view view) : vie
  */
 static constexpr double MIN_VISIBILITY_PC = 0.1;
 
+namespace
+{
+/* Whether the window is on its own output only partially. Windows of other workspaces lie
+ * completely outside of it, so they do not show up on neighbouring outputs. */
+template<class View>
+bool crosses_own_output(const View& view)
+{
+    auto screen = view->get_output()->get_relative_geometry();
+    auto window = view->get_geometry();
+    auto shared = wf::geometry_intersection(screen, window);
+    return (shared.width > 0) && (shared.height > 0) &&
+           ((shared.width < window.width) || (shared.height < window.height));
+}
+}
+
+std::optional<wf::scene::input_node_t> wf::toplevel_view_node_t::find_node_at(const wf::pointf_t& at)
+{
+    auto view = _view.lock();
+    if (view && view->get_output() && !(view->get_output()->get_relative_geometry() & at) &&
+        !crosses_own_output(view))
+    {
+        return {};
+    }
+
+    return wf::scene::translation_node_t::find_node_at(at);
+}
+
 wf::keyboard_focus_node_t wf::toplevel_view_node_t::keyboard_refocus(wf::output_t *output)
 {
     auto view = _view.lock();
@@ -29,7 +56,8 @@ wf::keyboard_focus_node_t wf::toplevel_view_node_t::keyboard_refocus(wf::output_
     }
 
     static wf::option_wrapper_t<bool> remove_output_limits{"workarounds/remove_output_limits"};
-    bool foreign_output = !remove_output_limits && (output != view->get_output());
+    bool foreign_output = (output != view->get_output()) &&
+        (!remove_output_limits || !crosses_own_output(view));
     if (foreign_output)
     {
         return wf::keyboard_focus_node_t{};
@@ -84,8 +112,33 @@ std::string wf::toplevel_view_node_t::stringify() const
 
 class toplevel_view_render_instance_t : public wf::scene::translation_node_instance_t
 {
+    /* A view of another output is drawn here only while it lies across the boundary. */
+    bool hidden_on(wf::output_t *output)
+    {
+        auto view = dynamic_cast<wf::toplevel_view_node_t*>(self.get())->get_view();
+        return view && output && view->get_output() && (output != view->get_output()) &&
+               !crosses_own_output(view);
+    }
+
   public:
     using translation_node_instance_t::translation_node_instance_t;
+
+    void schedule_instructions(std::vector<wf::scene::render_instruction_t>& instructions,
+        const wf::render_target_t& target, wf::regionf_t& damage) override
+    {
+        if (!hidden_on(shown_on))
+        {
+            translation_node_instance_t::schedule_instructions(instructions, target, damage);
+        }
+    }
+
+    void compute_visibility(wf::output_t *output, wf::regionf_t& visible) override
+    {
+        if (!hidden_on(output))
+        {
+            translation_node_instance_t::compute_visibility(output, visible);
+        }
+    }
 
     wf::scene::direct_scanout try_scanout(wf::output_t *output) override
     {
@@ -98,7 +151,7 @@ class toplevel_view_render_instance_t : public wf::scene::translation_node_insta
         }
 
         auto og = output->get_relative_geometry();
-        if (!(view->get_bounding_box() & og))
+        if (hidden_on(output) || !(view->get_bounding_box() & og))
         {
             return wf::scene::direct_scanout::SKIP;
         }

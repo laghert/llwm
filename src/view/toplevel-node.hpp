@@ -18,6 +18,7 @@ class toplevel_view_node_t : public wf::scene::translation_node_t,
     toplevel_view_node_t(wayfire_toplevel_view view);
 
     wf::keyboard_focus_node_t keyboard_refocus(wf::output_t *output) override;
+    std::optional<wf::scene::input_node_t> find_node_at(const wf::pointf_t& at) override;
     keyboard_interaction_t& keyboard_interaction() override;
     std::string stringify() const override;
 
