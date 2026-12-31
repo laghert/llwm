@@ -1,6 +1,7 @@
 #include "toplevel-node.hpp"
 #include "wayfire/view.hpp"
 #include <wayfire/output.hpp>
+#include <wayfire/toplevel-view.hpp>
 #include <wayfire/unstable/wlr-view-keyboard-interaction.hpp>
 
 wf::toplevel_view_node_t::toplevel_view_node_t(wayfire_toplevel_view view) : view_node_tag_t(view)
@@ -115,7 +116,8 @@ class toplevel_view_render_instance_t : public wf::scene::translation_node_insta
     /* A view of another output is drawn here only while it lies across the boundary. */
     bool hidden_on(wf::output_t *output)
     {
-        auto view = dynamic_cast<wf::toplevel_view_node_t*>(self.get())->get_view();
+        auto view = wf::toplevel_cast(
+            dynamic_cast<wf::toplevel_view_node_t*>(self.get())->get_view());
         return view && output && view->get_output() && (output != view->get_output()) &&
                !crosses_own_output(view);
     }
