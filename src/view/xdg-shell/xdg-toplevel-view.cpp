@@ -409,7 +409,8 @@ struct wf_xdg_decoration_t
     wf::option_wrapper_t<std::string> deco_mode{"core/preferred_decoration_mode"};
     wf::option_wrapper_t<bool> force_preferred{"workarounds/force_preferred_decoration_mode"};
 
-    std::function<void(void*)> mode_request = [&] (void*)
+    /* The mode this toplevel is going to get, even before the first configure is acked. */
+    wlr_xdg_toplevel_decoration_v1_mode intended_mode()
     {
         wlr_xdg_toplevel_decoration_v1_mode default_mode =
             WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
@@ -424,9 +425,14 @@ struct wf_xdg_decoration_t
             mode = default_mode;
         }
 
+        return mode;
+    }
+
+    std::function<void(void*)> mode_request = [&] (void*)
+    {
         if (decor->toplevel->base->initialized)
         {
-            wlr_xdg_toplevel_decoration_v1_set_mode(decor, mode);
+            wlr_xdg_toplevel_decoration_v1_set_mode(decor, intended_mode());
         }
     };
 
@@ -434,7 +440,15 @@ struct wf_xdg_decoration_t
     {
         wlr_xdg_surface *xdg_surface = decor->toplevel->base;
 
-        bool use_csd = (decor->current.mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+        // Before the first ack the current mode is NONE: treating that as server-side would
+        // decorate a client-side window for a moment (and sometimes for good).
+        auto effective = decor->current.mode;
+        if (effective == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_NONE)
+        {
+            effective = intended_mode();
+        }
+
+        bool use_csd = (effective == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
         uses_csd[xdg_surface->surface] = use_csd;
 
         auto wf_surface = dynamic_cast<wf::xdg_toplevel_view_t*>(
